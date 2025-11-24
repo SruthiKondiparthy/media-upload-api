@@ -1,0 +1,87 @@
+service: media-upload-service
+frameworkVersion: "3"
+
+provider:
+  name: aws
+  runtime: python3.11
+  region: eu-central-1
+  environment:
+    DDB_TABLE: MediaMetadata
+    UPLOAD_BUCKET: media-upload-service-uploads
+  httpApi:
+    cors:
+      allowedOrigins:
+        - "*"
+      allowedHeaders:
+        - "*"
+      allowedMethods:
+        - GET
+        - POST
+        - PUT
+        - OPTIONS
+        - HEAD
+        
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - s3:PutObject
+            - s3:GetObject
+            - s3:HeadObject
+          Resource:
+            - "arn:aws:s3:::media-upload-service-uploads/*"
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:GetItem
+            - dynamodb:Query
+            - dynamodb:Scan
+          Resource:
+            - "arn:aws:dynamodb:${self:provider.region}:*:table/${self:provider.environment.DDB_TABLE}"
+
+custom:
+    bucketName: media-upload-service-uploads
+
+functions:
+  processMedia:
+    handler: handler.process_media
+    events:
+      - s3:
+          bucket: media-upload-service-uploads
+          event: s3:ObjectCreated:*
+          existing: false  # Set true if bucket already exists
+
+  getMedia:
+    handler: handler.get_media
+    events:
+      - httpApi:
+          path: /media
+          method: GET
+
+  createUploadURL:
+    handler: handler.create_upload_url
+    events:
+      - httpApi:
+          path: /upload-url
+          method: GET
+
+resources:
+  Resources:
+    MediaMetadataTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.DDB_TABLE}
+        AttributeDefinitions:
+          - AttributeName: media_id
+            AttributeType: S
+          - AttributeName: uploaded_at
+            AttributeType: S
+        KeySchema:
+          - AttributeName: media_id
+            KeyType: HASH
+          - AttributeName: uploaded_at
+            KeyType: RANGE
+        BillingMode: PAY_PER_REQUEST
+
+    

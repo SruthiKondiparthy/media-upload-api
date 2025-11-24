@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Media Upload</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    input, button { margin: 5px 0; padding: 5px; }
+    #mediaList img { max-width: 200px; margin: 5px; }
+    #logs { color: red; white-space: pre-wrap; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Media Upload</h1>
+
+  <input type="file" id="fileInput">
+  <button id="uploadBtn">Upload</button>
+
+  <h2>Uploaded Media</h2>
+  <div id="mediaList">Loading...</div>
+
+  <div id="logs"></div>
+
+  <script>
+    const apiBase = "https://f6x909xv83.execute-api.eu-central-1.amazonaws.com";
+    const bucket = "media-upload-service-uploads";
+
+    const log = (msg) => {
+      document.getElementById('logs').textContent += msg + "\n";
+    };
+
+    async function fetchMediaList() {
+      const mediaListEl = document.getElementById('mediaList');
+      mediaListEl.innerHTML = '';
+      try {
+        const res = await fetch(`${apiBase}/media`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data.length) {
+          mediaListEl.textContent = 'No media uploaded yet.';
+          return;
+        }
+        data.forEach(item => {
+          const img = document.createElement('img');
+          img.src = `https://${bucket}.s3.eu-central-1.amazonaws.com/${item.s3_key}`;
+          //img.src = item.url;
+          mediaListEl.appendChild(img);
+        });
+      } catch (err) {
+        log(`Failed to fetch media list: ${err}`);
+        mediaListEl.textContent = 'Error fetching media.';
+      }
+    }
+
+    async function uploadFile() {
+      const fileInput = document.getElementById('fileInput');
+      if (!fileInput.files.length) {
+        log('Please select a file to upload.');
+        return;
+      }
+      const file = fileInput.files[0];
+      try {
+        // Get presigned upload URL from backend
+        const res = await fetch(`${apiBase}/upload-url?fileName=${encodeURIComponent(file.name)}&contentType=${encodeURIComponent(file.type)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const { uploadURL, fileKey } = await res.json();
+        if (!uploadURL) throw new Error('No upload URL returned');
+
+        // Upload the file to S3
+        const uploadRes = await fetch(uploadURL, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type },
+          body: file,
+        });
+        if (!uploadRes.ok) throw new Error(`Upload failed: HTTP ${uploadRes.status}`);
+
+        log(`Upload successful: ${file.name}`);
+        fetchMediaList();
+      } catch (err) {
+        log(`Upload failed: ${err}`);
+      }
+    }
+
+    document.getElementById('uploadBtn').addEventListener('click', uploadFile);
+    fetchMediaList();
+  </script>
+</body>
+</html>
